@@ -1,0 +1,328 @@
+
+-- MM2 CUSTOM HUB | SOLARA
+-- RightShift = menu
+-- ESP + Names + Distance + Auto Role Detection
+-- Roles detected by Tool names in Character and Backpack
+
+if getgenv().MM2HubLoaded then
+    pcall(function()
+        getgenv().MM2HubGui:Destroy()
+    end)
+end
+
+getgenv().MM2HubLoaded = true
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+
+local Settings = {
+    ESP = true,
+    Names = true,
+    Distance = true,
+    Roles = true,
+    FOV = 120
+}
+
+local Cyan = Color3.fromRGB(0, 220, 255)
+local Dark = Color3.fromRGB(13, 17, 25)
+local White = Color3.fromRGB(235, 245, 255)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "MM2CustomHub"
+gui.ResetOnSpawn = false
+
+pcall(function()
+    gui.Parent = game:GetService("CoreGui")
+end)
+
+if not gui.Parent then
+    gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
+
+getgenv().MM2HubGui = gui
+
+local main = Instance.new("Frame")
+main.Size = UDim2.fromOffset(350, 310)
+main.Position = UDim2.new(0.5, -175, 0.5, -155)
+main.BackgroundColor3 = Dark
+main.BorderSizePixel = 0
+main.Parent = gui
+
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
+
+local outline = Instance.new("UIStroke", main)
+outline.Color = Cyan
+outline.Thickness = 1.5
+
+local top = Instance.new("TextLabel")
+top.Size = UDim2.new(1, 0, 0, 42)
+top.BackgroundColor3 = Color3.fromRGB(20, 30, 43)
+top.Text = "MM2 CUSTOM HUB"
+top.TextColor3 = Cyan
+top.Font = Enum.Font.GothamBold
+top.TextSize = 17
+top.Parent = main
+
+Instance.new("UICorner", top).CornerRadius = UDim.new(0, 10)
+
+local content = Instance.new("Frame")
+content.Position = UDim2.fromOffset(12, 55)
+content.Size = UDim2.new(1, -24, 1, -65)
+content.BackgroundTransparency = 1
+content.Parent = main
+
+local layout = Instance.new("UIListLayout", content)
+layout.Padding = UDim.new(0, 7)
+
+local function toggleButton(label, setting)
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(1, 0, 0, 38)
+    button.BackgroundColor3 = Color3.fromRGB(24, 36, 50)
+    button.TextColor3 = White
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 13
+    button.Parent = content
+
+    Instance.new("UICorner", button).CornerRadius = UDim.new(0, 6)
+
+    local function refresh()
+        button.Text = label .. " : " ..
+            (Settings[setting] and "ON" or "OFF")
+        button.TextColor3 = Settings[setting] and Cyan or White
+    end
+
+    button.MouseButton1Click:Connect(function()
+        Settings[setting] = not Settings[setting]
+        refresh()
+    end)
+
+    refresh()
+end
+
+toggleButton("ESP", "ESP")
+toggleButton("Player Names", "Names")
+toggleButton("Distance", "Distance")
+toggleButton("Role Detection", "Roles")
+
+local dragging = false
+local dragStart
+local startPosition
+
+top.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPosition = main.Position
+    end
+end)
+
+top.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = false
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(
+            startPosition.X.Scale,
+            startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale,
+            startPosition.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+    if not processed and input.KeyCode == Enum.KeyCode.RightShift then
+        main.Visible = not main.Visible
+    end
+end)
+
+-- ROLE DETECTION
+
+local function detectRole(player)
+    local character = player.Character
+    local backpack = player:FindFirstChild("Backpack")
+
+    local function inspect(container)
+        if not container then return nil end
+
+        for _, item in ipairs(container:GetChildren()) do
+            if item:IsA("Tool") then
+                local name = string.lower(item.Name)
+
+                if name:find("knife") then
+                    return "Murderer"
+                end
+
+                if name:find("gun")
+                    or name:find("pistol")
+                    or name:find("revolver") then
+                    return "Sheriff"
+                end
+            end
+        end
+
+        return nil
+    end
+
+    local role = inspect(character)
+    if role then return role end
+
+    role = inspect(backpack)
+    if role then return role end
+
+    return "Innocent"
+end
+
+local function getRoleColor(role)
+    if role == "Murderer" then
+        return Color3.fromRGB(255, 55, 55)
+    elseif role == "Sheriff" then
+        return Color3.fromRGB(65, 145, 255)
+    elseif role == "Innocent" then
+        return Color3.fromRGB(70, 255, 130)
+    end
+
+    return Cyan
+end
+
+-- ESP
+
+local esp = {}
+
+local function removeESP(player)
+    local data = esp[player]
+    if data then
+        pcall(function() data.Highlight:Destroy() end)
+        pcall(function() data.Billboard:Destroy() end)
+        esp[player] = nil
+    end
+end
+
+local function createESP(player)
+    if player == LocalPlayer then return end
+
+    removeESP(player)
+
+    local character = player.Character
+    if not character then return end
+
+    local head = character:FindFirstChild("Head")
+    if not head then return end
+
+    local highlight = Instance.new("Highlight")
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.FillTransparency = 0.85
+    highlight.OutlineTransparency = 0
+    highlight.Parent = character
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Size = UDim2.fromOffset(180, 60)
+    billboard.StudsOffset = Vector3.new(0, 3, 0)
+    billboard.AlwaysOnTop = true
+    billboard.Adornee = head
+    billboard.Parent = character
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.fromScale(1, 1)
+    label.BackgroundTransparency = 1
+    label.TextStrokeTransparency = 0.2
+    label.TextColor3 = White
+    label.TextSize = 12
+    label.Font = Enum.Font.GothamBold
+    label.Parent = billboard
+
+    esp[player] = {
+        Highlight = highlight,
+        Billboard = billboard,
+        Label = label
+    }
+end
+
+local function updateESP()
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local character = player.Character
+            local data = esp[player]
+
+            if Settings.ESP and character then
+                if not data or data.Highlight.Parent ~= character then
+                    createESP(player)
+                    data = esp[player]
+                end
+            else
+                removeESP(player)
+            end
+
+            if data and character then
+                local role = detectRole(player)
+                local color = getRoleColor(role)
+
+                data.Highlight.Enabled = Settings.ESP
+                data.Highlight.OutlineColor = color
+                data.Highlight.FillColor = color
+
+                local root = character:FindFirstChild("HumanoidRootPart")
+                local myCharacter = LocalPlayer.Character
+                local myRoot = myCharacter and
+                    myCharacter:FindFirstChild("HumanoidRootPart")
+
+                local distance = "?"
+                if root and myRoot then
+                    distance = tostring(math.floor(
+                        (root.Position - myRoot.Position).Magnitude
+                    )) .. " studs"
+                end
+
+                local lines = {}
+
+                if Settings.Names then
+                    table.insert(lines, player.DisplayName)
+                end
+
+                if Settings.Roles then
+                    table.insert(lines, role)
+                end
+
+                if Settings.Distance then
+                    table.insert(lines, distance)
+                end
+
+                data.Label.Text = table.concat(lines, "\n")
+                data.Label.TextColor3 = color
+                data.Billboard.Enabled = Settings.ESP
+            end
+        end
+    end
+end
+
+Players.PlayerRemoving:Connect(removeESP)
+
+Players.PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(function()
+        task.wait(1)
+        if Settings.ESP then
+            createESP(player)
+        end
+    end)
+end)
+
+for _, player in ipairs(Players:GetPlayers()) do
+    if player ~= LocalPlayer then
+        player.CharacterAdded:Connect(function()
+            task.wait(1)
+            if Settings.ESP then
+                createESP(player)
+            end
+        end)
+    end
+end
+
+RunService.RenderStepped:Connect(updateESP)
+
+print("MM2 CUSTOM HUB loaded! RightShift = menu")
